@@ -1,0 +1,53 @@
+
+- name: Recolectar info de switches y routers Cisco (salida JSON)
+  hosts: all
+  gather_facts: no
+
+  tasks:
+    - name: Obtener facts (hardware + interfaces)
+      cisco.ios.ios_facts:
+        gather_subset:
+          - hardware
+          - interfaces
+      register: datos
+      ignore_errors: yes
+
+    - name: Inicializar host_info con valores por defecto
+      set_fact:
+        host_info:
+          hostname: "{{ datos.ansible_facts.ansible_net_hostname | default(inventory_hostname) }}"
+          mgmt_ip: "{{ inventory_hostname }}"
+          device_type: >-
+            {{
+              'switch'
+              if inventory_hostname in groups['switches'] | default([])
+              else
+              ('router' if inventory_hostname in groups['routers'] | default([]) else 'unknown')
+            }}
+          version: "{{ datos.ansible_facts.ansible_net_version | default('UNKNOWN') }}"
+          serial: "{{ datos.ansible_facts.ansible_net_serialnum | default('UNKNOWN') }}"
+          modelo: "{{ datos.ansible_facts.ansible_net_model | default('UNKNOWN') }}"
+          interfaces: {}
+- name: Consolidar y escribir JSON
+  hosts: localhost
+  gather_facts: no
+
+  vars:
+    ruta_json: "/app/dispositivos.json"
+
+  tasks:
+    - name: Recolectar host_info
+      set_fact:
+        all_info: >-
+          {{
+            groups['all']
+            | map('extract', hostvars, 'host_info')
+            | select('defined')
+            | list
+          }}
+
+    - name: Escribir JSON final
+      copy:
+        content: "{{ all_info | to_nice_json }}"
+        dest: "{{ ruta_json }}"
+        mode: '0644'
